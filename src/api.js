@@ -1,4 +1,6 @@
-const API_BASE_URL = import.meta.env.MODE === "development" ? "" : "https://hotel-project-14rs.onrender.com";
+const API_BASE_URL = import.meta.env.MODE === "development"
+  ? ""
+  : (import.meta.env.VITE_API_BASE_URL || "https://hotel-project-14rs.onrender.com").replace(/\/+$/, "");
 
 export async function apiRequest(path, options = {}) {
   let response;

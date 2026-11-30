@@ -1,11 +1,16 @@
 import "dotenv/config";
 import express from "express";
+import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import mysql from "mysql2/promise";
 
 const requiredEnvironment = ["DB_HOST", "DB_USER", "DB_NAME"];
 const missingEnvironment = requiredEnvironment.filter((key) => !process.env[key]);
+const allowedOrigins = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST || "localhost",
@@ -24,6 +29,7 @@ const port = Number(process.env.PORT || 3001);
 
 app.disable("x-powered-by");
 app.use(helmet());
+app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : false }));
 app.use(express.json({ limit: "10kb" }));
 
 const historyLimiter = rateLimit({
@@ -37,7 +43,7 @@ const historyLimiter = rateLimit({
 const requireConfiguration = (_req, res, next) => {
   if (missingEnvironment.length) {
     return res.status(503).json({
-      error: `Backend setup is incomplete. Configure ${missingEnvironment.join(", ")} in .env. Start MySQL and create the database with schema.sql.`,
+      error: `Backend setup is incomplete. Configure ${missingEnvironment.join(", ")} in the service environment. Start MySQL and create the database with backend/schema.sql.`,
     });
   }
   next();
@@ -148,7 +154,7 @@ app.use((error, _req, res, _next) => {
 });
 
 app.listen(port, () => {
-  console.log(`Veloura Stay API listening on http://localhost:${port}`);
+  console.log(`Veloura Stay API listening on port ${port}`);
   if (missingEnvironment.length) {
     console.warn(`API is running in setup mode. Configure .env values: ${missingEnvironment.join(", ")}`);
   }

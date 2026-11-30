@@ -3,25 +3,18 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import mysql from "mysql2/promise";
+import { Pool } from "pg";
 
-const requiredEnvironment = ["DB_HOST", "DB_USER", "DB_NAME"];
+const requiredEnvironment = ["DATABASE_URL"];
 const missingEnvironment = requiredEnvironment.filter((key) => !process.env[key]);
 const allowedOrigins = (process.env.CORS_ORIGIN || "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || "localhost",
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASSWORD || "",
-  database: process.env.DB_NAME || "hotel_db",
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  dateStrings: true,
+const pool = new Pool({
+  ...(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {}),
+  max: 10,
 });
 
 const app = express();
@@ -43,7 +36,7 @@ const historyLimiter = rateLimit({
 const requireConfiguration = (_req, res, next) => {
   if (missingEnvironment.length) {
     return res.status(503).json({
-      error: `Backend setup is incomplete. Configure ${missingEnvironment.join(", ")} in the service environment. Start MySQL and create the database with backend/schema.sql.`,
+      error: `Backend setup is incomplete. Configure ${missingEnvironment.join(", ")} in the service environment and run backend/schema.sql against your PostgreSQL database.`,
     });
   }
   next();
@@ -64,11 +57,11 @@ app.get("/api/reservations/history", historyLimiter, async (req, res, next) => {
   }
 
   try {
-    const [rows] = await pool.execute(
+    const { rows } = await pool.query(
       `SELECT r.id, r.guest_name, r.room_number, r.check_in, r.check_out, r.reservation_date,
-              DATEDIFF(r.check_out, r.check_in) * rm.price_night AS total_bill
+              (r.check_out - r.check_in) * rm.price_night AS total_bill
        FROM reservation r JOIN room rm ON rm.room_number = r.room_number
-       WHERE r.contact_number = ?
+       WHERE r.contact_number = $1
        ORDER BY r.reservation_date DESC, r.id DESC`,
       [contact],
     );
@@ -95,47 +88,52 @@ app.post("/api/reservations", async (req, res, next) => {
   }
 
   let connection;
+  let transactionStarted = false;
   try {
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
-    const [rooms] = await connection.execute(
-      "SELECT room_number, price_night FROM room WHERE room_number = ? FOR UPDATE",
+    connection = await pool.connect();
+    await connection.query("BEGIN");
+    transactionStarted = true;
+    const { rows: rooms } = await connection.query(
+      "SELECT room_number, price_night FROM room WHERE room_number = $1 FOR UPDATE",
       [roomNumber],
     );
     if (!rooms.length) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
+      transactionStarted = false;
       return res.status(400).json({ error: "Choose a valid room." });
     }
 
-    const [overlaps] = await connection.execute(
-      "SELECT id FROM reservation WHERE room_number = ? AND check_in < ? AND check_out > ? LIMIT 1",
+    const { rows: overlaps } = await connection.query(
+      "SELECT id FROM reservation WHERE room_number = $1 AND check_in < $2 AND check_out > $3 LIMIT 1",
       [roomNumber, checkOut, checkIn],
     );
     if (overlaps.length) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
+      transactionStarted = false;
       return res.status(409).json({ error: `Room ${roomNumber} is already booked for those dates.` });
     }
 
-    const [result] = await connection.execute(
-      "INSERT INTO reservation (guest_name, room_number, contact_number, check_in, check_out) VALUES (?, ?, ?, ?, ?)",
+    const { rows: [reservation] } = await connection.query(
+      "INSERT INTO reservation (guest_name, room_number, contact_number, check_in, check_out) VALUES ($1, $2, $3, $4, $5) RETURNING id, reservation_date",
       [guestName.trim(), roomNumber, contact, checkIn, checkOut],
     );
-    await connection.commit();
+    await connection.query("COMMIT");
+    transactionStarted = false;
     const nights = (Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86400000;
     return res.status(201).json({
       reservation: {
-        id: result.insertId,
+        id: reservation.id,
         guest_name: guestName.trim(),
         room_number: roomNumber,
         contact_number: contact,
         check_in: checkIn,
         check_out: checkOut,
-        reservation_date: new Date().toISOString(),
+        reservation_date: reservation.reservation_date,
       },
       total: nights * Number(rooms[0].price_night),
     });
   } catch (error) {
-    if (connection) await connection.rollback();
+    if (transactionStarted) await connection.query("ROLLBACK");
     return next(error);
   } finally {
     connection?.release();
@@ -145,9 +143,9 @@ app.post("/api/reservations", async (req, res, next) => {
 app.use("/api", (_req, res) => res.status(404).json({ error: "API endpoint not found." }));
 app.use((error, _req, res, _next) => {
   console.error("API request failed:", error.message);
-  if (["ECONNREFUSED", "ENOTFOUND", "ER_ACCESS_DENIED_ERROR", "ER_BAD_DB_ERROR"].includes(error.code)) {
+  if (["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ETIMEDOUT", "28P01", "3D000", "08001", "08006"].includes(error.code)) {
     return res.status(503).json({
-      error: "Cannot connect to MySQL. Check that MySQL is running and that DB_HOST, DB_USER, DB_PASSWORD, and DB_NAME in .env are correct.",
+      error: "Cannot connect to PostgreSQL. Check that DATABASE_URL is correct and that your PostgreSQL provider allows connections from Render.",
     });
   }
   return res.status(500).json({ error: "The server could not complete the request. Check the API/database configuration." });
@@ -156,6 +154,6 @@ app.use((error, _req, res, _next) => {
 app.listen(port, () => {
   console.log(`Veloura Stay API listening on port ${port}`);
   if (missingEnvironment.length) {
-    console.warn(`API is running in setup mode. Configure .env values: ${missingEnvironment.join(", ")}`);
+    console.warn(`API is running in setup mode. Configure environment variables: ${missingEnvironment.join(", ")}`);
   }
 });

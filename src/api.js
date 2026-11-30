@@ -14,7 +14,7 @@ export async function apiRequest(path, options = {}) {
       },
     });
   } catch {
-    throw new Error("Could not reach the backend. Start it with `npm run dev:api` after configuring .env and MySQL.");
+    throw new Error("Could not reach the backend. Start it with `npm run dev:api` and check the API and PostgreSQL configuration.");
   }
 
   if (response.status === 204) return null;
@@ -23,7 +23,7 @@ export async function apiRequest(path, options = {}) {
   const isJson = /(?:application\/json|[\w.-]+\+json)/i.test(contentType);
   if (!isJson) {
     throw new Error(
-      `The API returned HTML instead of JSON (HTTP ${response.status}). The frontend is running without its API. Configure .env and MySQL, then run \`npm run dev:api\` in a second terminal or \`npm run dev:full\`.`,
+      `The API returned HTML instead of JSON (HTTP ${response.status}). The frontend is running without its API. Configure \`DATABASE_URL\`, then run \`npm run dev:api\` in a second terminal or \`npm run dev:full\`.`,
     );
   }
 

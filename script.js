@@ -1,4 +1,4 @@
-// ---------- Data (mirrors the `room` and `reservation` tables in schema.sql) ----------
+// ---------- Data (mirrors the `room` and `reservation` tables in backend/schema.sql) ----------
 const ROOMS = [
   { room_number: 101, room_type: "Standard", price_night: 1800 },
   { room_number: 102, room_type: "Standard", price_night: 1800 },
@@ -16,8 +16,8 @@ const KEY = "hotel_reservations";
 const $ = (id) => document.getElementById(id);
 const money = (n) => "₹" + n.toLocaleString("en-IN");
 
-// localStorage stands in for the MySQL database in this front-end demo.
-// To use real MySQL, replace load()/save() with fetch() calls to a server API.
+// localStorage stands in for persistent storage in this front-end demo.
+// Use the server API instead when connecting this demo to the database.
 const load = () => JSON.parse(localStorage.getItem(KEY) || "[]");
 const save = (rows) => localStorage.setItem(KEY, JSON.stringify(rows));
 

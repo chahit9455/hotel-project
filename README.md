@@ -1,19 +1,19 @@
 # Veloura Stay
 
-Hotel reservation app with a React frontend, Express API, and MySQL persistence.
+Hotel reservation app with a React frontend, Express API, and PostgreSQL persistence.
 
 ## Run locally
 
 1. Install Node.js and packages with `npm install`.
-2. Install and start MySQL, then create the database and tables with `mysql -u root -p < backend/schema.sql`.
-3. Copy `backend/.env.example` to `.env` in the project root and set your MySQL credentials.
+2. Create a PostgreSQL database with Neon and run `backend/schema.sql` in the Neon SQL Editor.
+3. Copy `backend/.env.example` to `.env` in the project root and set `DATABASE_URL` to your Neon connection string.
 4. Run `npm run dev` to start both the API and frontend. Open the Vite URL (normally `http://localhost:5173`).
 
-The development server proxies `/api` requests to the Express API at `127.0.0.1:3001`. The API and its standalone Render configuration live in `backend/`. Without `.env` or MySQL, the API stays online and returns a JSON setup error explaining what is missing.
+The development server proxies `/api` requests to the Express API at `127.0.0.1:3001`. The API and its standalone Render configuration live in `backend/`. Without `DATABASE_URL` or a reachable PostgreSQL database, the API stays online and returns a JSON setup error explaining what is missing.
 
 ## Deploy on Render
 
-Deploy the backend as a **Web Service** with the repository's **Root Directory** set to `backend`, **Build Command** `npm install`, and **Start Command** `npm start`. Add `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME` as Render environment variables for a reachable MySQL database. Set `CORS_ORIGIN` to the frontend's exact deployed origin (for example, `https://your-project.vercel.app`, without a trailing slash). The backend health check is `/api/health`.
+Deploy the backend as a **Web Service** with the repository's **Root Directory** set to `backend`, **Build Command** `npm install`, and **Start Command** `npm start`. Add `DATABASE_URL` as a Render environment variable using the pooled PostgreSQL connection string from Neon. Set `CORS_ORIGIN` to the frontend's exact deployed origin (for example, `https://your-project.vercel.app`, without a trailing slash). The backend health check is `/api/health`.
 
 Deploy the frontend on Vercel from the repository root using the Vite preset and `dist` as the output directory. In **Project Settings → Environment Variables**, add `VITE_API_BASE_URL` with the value `https://hotel-project-14rs.onrender.com` for Production (and Preview if needed). Redeploy after changing environment variables. Production builds default to the same API URL if this variable is omitted; local development continues using the Vite proxy.
 
